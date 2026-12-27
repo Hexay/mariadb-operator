@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/go-logr/logr"
 	"github.com/mariadb-operator/mariadb-operator/v26/pkg/azure"
@@ -72,9 +73,10 @@ func (f *FileSystemBackupStorage) shouldProcessBackupFile(fileName string, logge
 type BlobBackupStorage struct {
 	processor BackupProcessor
 	client    interfaces.BlobStorage
+	logger    logr.Logger
 }
 
-func NewBlobBackupStorageWithS3(basePath, bucket, endpoint string, processor BackupProcessor,
+func NewBlobBackupStorageWithS3(basePath, bucket, endpoint string, processor BackupProcessor, logger logr.Logger,
 	mOpts ...mariadbminio.MinioOpt) (BackupStorage, error) {
 	client, err := mariadbminio.NewMinioClient(basePath, bucket, endpoint, mOpts...)
 	if err != nil {
@@ -84,10 +86,11 @@ func NewBlobBackupStorageWithS3(basePath, bucket, endpoint string, processor Bac
 	return &BlobBackupStorage{
 		client:    client,
 		processor: processor,
+		logger:    logger,
 	}, nil
 }
 
-func NewBlobBackupStorageWithABS(basePath, containerName, serviceURL string, processor BackupProcessor,
+func NewBlobBackupStorageWithABS(basePath, containerName, serviceURL string, processor BackupProcessor, logger logr.Logger,
 	absOpts ...azure.AzBlobOpt) (BackupStorage, error) {
 	client, err := azure.NewAzBlobClient(basePath, containerName, serviceURL, absOpts...)
 	if err != nil {
@@ -97,6 +100,7 @@ func NewBlobBackupStorageWithABS(basePath, containerName, serviceURL string, pro
 	return &BlobBackupStorage{
 		client:    client,
 		processor: processor,
+		logger:    logger,
 	}, nil
 }
 
@@ -105,7 +109,17 @@ func (s *BlobBackupStorage) Delete(ctx context.Context, fileName string) error {
 }
 
 func (s *BlobBackupStorage) List(ctx context.Context) ([]string, error) {
-	return s.client.ListObjectsWithOptions(ctx)
+	objectNames, err := s.client.ListObjectsWithOptions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var fileNames []string
+	for _, objectName := range objectNames {
+		if s.shouldProcessBackupFile(objectName, s.logger) {
+			fileNames = append(fileNames, objectName)
+		}
+	}
+	return fileNames, nil
 }
 
 func (s *BlobBackupStorage) Push(ctx context.Context, fileName string) error {
@@ -118,9 +132,16 @@ func (s *BlobBackupStorage) Pull(ctx context.Context, fileName string) error {
 
 func (s *BlobBackupStorage) shouldProcessBackupFile(fileName string, logger logr.Logger) bool {
 	logger.V(1).Info("processing backup file", "file", fileName)
-	if s.processor.IsValidBackupFile(s.client.UnprefixedFilename(fileName)) {
+	if s.isDirectlyUnderPrefix(fileName) && s.processor.IsValidBackupFile(s.client.UnprefixedFilename(fileName)) {
 		return true
 	}
 	logger.V(1).Info("ignoring file", "file", fileName)
 	return false
+}
+
+// isDirectlyUnderPrefix filters out nested objects, which Azure also lists.
+// Pull and Delete only keep the base name, so they would act on a different object.
+func (s *BlobBackupStorage) isDirectlyUnderPrefix(fileName string) bool {
+	// Some S3 compatible storages drop the leading slash of the prefix.
+	return strings.TrimPrefix(fileName, "/") == strings.TrimPrefix(s.client.PrefixedFileName(fileName), "/")
 }

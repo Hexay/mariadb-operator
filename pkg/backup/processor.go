@@ -108,7 +108,7 @@ func (p *LogicalBackupProcessor) IsValidBackupFile(fileName string) bool {
 // ParseCompressionAlrogrithm gets the compression algorithm from the backup file name.
 // Supports both new format (backup.timestamp.sql.gz) and legacy format (backup.timestamp.gzip.sql).
 func (p *LogicalBackupProcessor) ParseCompressionAlgorithm(fileName string) (mariadbv1alpha1.CompressAlgorithm, error) {
-	parts := strings.Split(fileName, ".")
+	parts := strings.Split(path.Base(fileName), ".")
 	// No compression: backup.timestamp.sql
 	if len(parts) == 3 {
 		return mariadbv1alpha1.CompressNone, nil
@@ -132,8 +132,10 @@ func (p *LogicalBackupProcessor) ParseCompressionAlgorithm(fileName string) (mar
 
 // GetUncompressedBackupFile get the backup file without compression extension.
 // Supports both new format (backup.timestamp.sql.gz) and legacy format (backup.timestamp.gzip.sql).
+// The directory is preserved.
 func (p *LogicalBackupProcessor) GetUncompressedBackupFile(compressedBackupFile string) (string, error) {
-	parts := strings.Split(compressedBackupFile, ".")
+	dir, baseName := path.Split(compressedBackupFile)
+	parts := strings.Split(baseName, ".")
 	if len(parts) != 4 {
 		return "", fmt.Errorf("invalid compressed backup file name: %s", compressedBackupFile)
 	}
@@ -143,7 +145,7 @@ func (p *LogicalBackupProcessor) GetUncompressedBackupFile(compressedBackupFile 
 		if _, err := mariadbv1alpha1.CompressionFromExtension(parts[3]); err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("%s.%s.%s", parts[0], parts[1], parts[2]), nil
+		return fmt.Sprintf("%s%s.%s.%s", dir, parts[0], parts[1], parts[2]), nil
 	}
 
 	// Legacy format: backup.timestamp.gzip.sql -> backup.timestamp.sql
@@ -151,11 +153,11 @@ func (p *LogicalBackupProcessor) GetUncompressedBackupFile(compressedBackupFile 
 	if err := calg.Validate(); err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("%s.%s.%s", parts[0], parts[1], parts[3]), nil
+	return fmt.Sprintf("%s%s.%s.%s", dir, parts[0], parts[1], parts[3]), nil
 }
 
 func (p *LogicalBackupProcessor) parseDateInBackupFile(fileName string) (time.Time, error) {
-	parts := strings.Split(fileName, ".")
+	parts := strings.Split(path.Base(fileName), ".")
 	if len(parts) != 3 && len(parts) != 4 {
 		return time.Time{}, fmt.Errorf("invalid backup file name: %s", fileName)
 	}
@@ -271,7 +273,8 @@ func (p *PhysicalBackupProcessor) IsValidBackupFile(fileName string) bool {
 
 // ParseCompressionAlrogrithm gets the compression algorithm from the backup file name.
 func (p *PhysicalBackupProcessor) ParseCompressionAlgorithm(fileName string) (mariadbv1alpha1.CompressAlgorithm, error) {
-	parts := strings.Split(fileName, ".")
+	_, baseName := path.Split(fileName)
+	parts := strings.Split(baseName, ".")
 	if len(parts) == 2 {
 		return mariadbv1alpha1.CompressNone, nil
 	}
@@ -289,9 +292,10 @@ func (p *PhysicalBackupProcessor) ParseCompressionAlgorithm(fileName string) (ma
 	return calg, nil
 }
 
-// GetUncompressedBackupFile get the backup file without compression extension.
+// GetUncompressedBackupFile get the backup file without compression extension. The directory is preserved.
 func (p *PhysicalBackupProcessor) GetUncompressedBackupFile(compressedBackupFile string) (string, error) {
-	parts := strings.Split(compressedBackupFile, ".")
+	dir, baseName := path.Split(compressedBackupFile)
+	parts := strings.Split(baseName, ".")
 	if len(parts) != 3 {
 		return "", fmt.Errorf("invalid compressed physical backup file: %s", compressedBackupFile)
 	}
@@ -302,7 +306,7 @@ func (p *PhysicalBackupProcessor) GetUncompressedBackupFile(compressedBackupFile
 	if err := alg.Validate(); err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("%s.%s", parts[0], parts[1]), nil
+	return fmt.Sprintf("%s%s.%s", dir, parts[0], parts[1]), nil
 }
 
 func (p *PhysicalBackupProcessor) parseDateInBackupFile(fileName string) (time.Time, error) {

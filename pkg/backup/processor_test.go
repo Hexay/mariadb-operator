@@ -270,6 +270,23 @@ func TestLogicalGetOldBackupFiles(t *testing.T) {
 				"backup.2023-12-22T20:00:00Z.sql",
 			},
 		},
+		{
+			name:  "prefix with dots",
+			nowFn: testTimeFn(mustParseDate(t, "2023-12-22T22:10:00Z")),
+			backupFiles: []string{
+				"db.example.com/backup.2023-12-22T13:00:00Z.sql",
+				"db.example.com/backup.2023-12-22T14:00:00Z.sql.gz",
+				"db.example.com/backup.2023-12-22T14:05:00Z.bzip2.sql",
+				"db.example.com/backup.2023-12-22T20:00:00Z.sql",
+				"db.example.com/backup.foo.sql",
+			},
+			maxRetention: 8 * time.Hour,
+			wantBackups: []string{
+				"db.example.com/backup.2023-12-22T13:00:00Z.sql",
+				"db.example.com/backup.2023-12-22T14:00:00Z.sql.gz",
+				"db.example.com/backup.2023-12-22T14:05:00Z.bzip2.sql",
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -430,6 +447,18 @@ func TestLogicalParseCompressionAlgorithm(t *testing.T) {
 			wantCompress: mariadbv1alpha1.CompressAlgorithm(""),
 			wantErr:      true,
 		},
+		{
+			name:         "prefix with dots and no compression",
+			fileName:     "db.example.com/backup.2023-12-22T13:00:00Z.sql",
+			wantCompress: mariadbv1alpha1.CompressNone,
+			wantErr:      false,
+		},
+		{
+			name:         "prefix with dots and gz",
+			fileName:     "db.example.com/backup.2023-12-22T13:00:00Z.sql.gz",
+			wantCompress: mariadbv1alpha1.CompressGzip,
+			wantErr:      false,
+		},
 	}
 
 	for _, tt := range tests {
@@ -521,6 +550,18 @@ func TestLogicalGetUncompressedBackupFile(t *testing.T) {
 			fileName:     "backup.2023-12-22T13:00:00Z.sql.foo",
 			wantFileName: "",
 			wantErr:      true,
+		},
+		{
+			name:         "prefix with dots and gz",
+			fileName:     "db.example.com/backup.2023-12-22T13:00:00Z.sql.gz",
+			wantFileName: "db.example.com/backup.2023-12-22T13:00:00Z.sql",
+			wantErr:      false,
+		},
+		{
+			name:         "prefix with dots and legacy compression",
+			fileName:     "db.example.com/backup.2023-12-22T13:00:00Z.bzip2.sql",
+			wantFileName: "db.example.com/backup.2023-12-22T13:00:00Z.sql",
+			wantErr:      false,
 		},
 	}
 
@@ -947,6 +988,18 @@ func TestPhysicalParseCompressionAlgorithm(t *testing.T) {
 			wantCompress: mariadbv1alpha1.CompressZstd,
 			wantErr:      false,
 		},
+		{
+			name:         "prefix with dots and no compression",
+			fileName:     "db.example.com/physicalbackup-20231222130000.xb",
+			wantCompress: mariadbv1alpha1.CompressNone,
+			wantErr:      false,
+		},
+		{
+			name:         "prefix with dots and gzip",
+			fileName:     "db.example.com/physicalbackup-20231222130000.xb.gz",
+			wantCompress: mariadbv1alpha1.CompressGzip,
+			wantErr:      false,
+		},
 	}
 
 	for _, tt := range tests {
@@ -1037,6 +1090,12 @@ func TestPhysicalGetUncompressedBackupFile(t *testing.T) {
 			name:         "prefix and zstd",
 			fileName:     "mariadb/physicalbackup-20231222130000.xb.zst",
 			wantFileName: "mariadb/physicalbackup-20231222130000.xb",
+			wantErr:      false,
+		},
+		{
+			name:         "prefix with dots and gzip",
+			fileName:     "db.example.com/physicalbackup-20231222130000.xb.gz",
+			wantFileName: "db.example.com/physicalbackup-20231222130000.xb",
 			wantErr:      false,
 		},
 	}

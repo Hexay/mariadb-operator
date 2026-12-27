@@ -151,6 +151,9 @@ spec:
   maxRetention: 720h # 30 days
 ```
 
+> [!WARNING]
+> If multiple `Backup` resources share the same `prefix`, the shortest `maxRetention` applies to the files of all of them. Use a different `prefix` for each `Backup`.
+
 #### Compression
 
 You are able to compress backups by providing the compression algorithm you want to use in the  `spec.compression` field:

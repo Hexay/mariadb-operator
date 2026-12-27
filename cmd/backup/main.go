@@ -239,6 +239,7 @@ func getBackupStorage(processor backup.BackupProcessor) (backup.BackupStorage, e
 			s3Bucket,
 			s3Endpoint,
 			processor,
+			logger.WithName("s3-storage"),
 			opts...,
 		)
 	}
@@ -261,6 +262,7 @@ func getBackupStorage(processor backup.BackupProcessor) (backup.BackupStorage, e
 			absContainer,
 			absServiceURL,
 			processor,
+			logger.WithName("abs-storage"),
 			opts...,
 		)
 	}
