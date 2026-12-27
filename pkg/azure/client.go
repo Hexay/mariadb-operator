@@ -17,6 +17,8 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
+	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/blob"
+	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/blockblob"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/container"
 	"k8s.io/utils/ptr"
 )
@@ -149,11 +151,28 @@ func NewAzBlobClient(basePath, containerName, serviceURL string, azOpts ...AzBlo
 // Blob Storage Interop
 
 // PutObjectWithOptions will upload the given reader to Azure
-// `size` is ignored and is passed to satisfy the interface
+// `size` is only used to choose the block size
 func (c *AzBlobClient) PutObjectWithOptions(ctx context.Context, fileName string, reader io.Reader, size int64) error {
-	_, err := c.UploadStream(ctx, c.ContainerName, c.PrefixedFileName(fileName), reader, nil)
+	_, err := c.UploadStream(ctx, c.ContainerName, c.PrefixedFileName(fileName), reader, uploadStreamOptions(size))
 
 	return err
+}
+
+// Default block size of UploadStream.
+const defaultBlockSize = 1024 * 1024
+
+// uploadStreamOptions returns a block size that keeps the upload within the 50000 blocks allowed by Azure.
+// It returns nil, which lets the SDK use its defaults, when the default block size is already enough or the size is unknown.
+func uploadStreamOptions(size int64) *azblob.UploadStreamOptions {
+	if size <= defaultBlockSize*blockblob.MaxBlocks {
+		return nil
+	}
+	blockSize := (size + blockblob.MaxBlocks - 1) / blockblob.MaxBlocks
+	return &azblob.UploadStreamOptions{
+		BlockSize: blockSize,
+		// Each concurrent upload buffers a block, so upload fewer of them to use about as much memory as with the defaults.
+		Concurrency: int(max(1, int64(blob.DefaultConcurrencyValue())*defaultBlockSize/blockSize)),
+	}
 }
 
 func (c *AzBlobClient) FPutObjectWithOptions(ctx context.Context, fileName string) error {
@@ -163,7 +182,12 @@ func (c *AzBlobClient) FPutObjectWithOptions(ctx context.Context, fileName strin
 	}
 	defer file.Close()
 
-	return c.PutObjectWithOptions(ctx, fileName, file, 0)
+	fileInfo, err := file.Stat()
+	if err != nil {
+		return err
+	}
+
+	return c.PutObjectWithOptions(ctx, fileName, file, fileInfo.Size())
 }
 
 func (c *AzBlobClient) GetObjectWithOptions(ctx context.Context, fileName string) (io.ReadCloser, error) {
